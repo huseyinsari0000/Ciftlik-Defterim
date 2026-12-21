@@ -33,7 +33,7 @@ jobs:
           set -e
           CMDLINE_ZIP="commandlinetools-linux-11076708_latest.zip"
           curl -fsSL "https://dl.google.com/android/repository/${CMDLINE_ZIP}" -o /tmp/cmdline.zip
-rm -rf "${ANDROID_HOME}/cmdline-tools"
+          rm -rf "${ANDROID_HOME}/cmdline-tools"
 
           mkdir -p "${ANDROID_HOME}/cmdline-tools"
           unzip -q /tmp/cmdline.zip -d "${ANDROID_HOME}/cmdline-tools"
