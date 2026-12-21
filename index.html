@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Çiftlik Defterim</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5ef;color:#203526;font-family:Arial,sans-serif}
+header{background:#245c36;color:white;padding:22px;text-align:center}
+main{max-width:700px;margin:auto;padding:14px}
+h1{font-size:25px;margin:0}
+h2{font-size:21px}
+.card{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 8px #0001}
+button{background:#287342;color:white;border:0;border-radius:10px;padding:12px;font-size:15px;cursor:pointer}
+button.danger{background:#b43d35}
+button.secondary{background:#65746a}
+input,select,textarea{width:100%;padding:12px;border:1px solid #b8c9bb;border-radius:8px;margin:5px 0 12px;font-size:16px;background:white;color:#203526}
+label{font-size:14px;font-weight:bold}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#e3efdf;padding:14px;border-radius:12px}
+.stat strong{display:block;font-size:23px;margin-top:6px}
+small{color:#637367}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.entry{border-top:1px solid #ddd;padding:12px 0}
+.green{color:#24743c}
+.red{color:#b43d35}
+.full{width:100%}
+</style>
+</head>
+<body>
+<header>
+<h1>🌱 Çiftlik Defterim</h1>
+<div>Tarla ve üretim takip sistemi</div>
+</header>
+<main id="app"></main>
+<script>
+const app=document.getElementById("app");
+const key="ciftlik_v1";
+let db={fields:[]};
+try{db=JSON.parse(localStorage.getItem(key))||db}catch(e){}
+let current=null;
+const unit=2500;
+const money=n=>Number(n).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
+const num=n=>Number(n).toLocaleString("tr-TR");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const save=()=>localStorage.setItem(key,JSON.stringify(db));
+const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const today=()=>{let d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const sum=(f,type)=>f.entries.filter(e=>e.type===type).reduce((a,e)=>a+e.total,0);
+function stats(f){
+let income=sum(f,"Gelir"),expense=sum(f,"Gider");
+return {income,expense,profit:income-expense}
+}
+function home(){
+current=null;
+let area=db.fields.reduce((a,f)=>a+f.area,0);
+let income=0,expense=0;
+db.fields.forEach(f=>{let s=stats(f);income+=s.income;expense+=s.expense});
+app.innerHTML=`
+<h2>Genel durum</h2>
+<div class="grid">
+<div class="stat">Tarla sayısı<strong>${db.fields.length}</strong></div>
+<div class="stat">Toplam dönüm<strong>${num(area)}</strong></div>
+<div class="stat">Gelir<strong class="green">${money(income)}</strong></div>
+<div class="stat">Gider<strong class="red">${money(expense)}</strong></div>
+</div>
+<div class="card">Net kâr / zarar
+<h2>${money(income-expense)}</h2></div>
+<button class="full" onclick="fieldForm()">＋ Tarla ekle</button>
+<h2>Tarlalarım</h2>
+<div id="fields"></div>
+<div class="card">
+<h2>Yedekleme</h2>
+<div class="actions">
+<button onclick="backup()">Yedeği dışa aktar</button>
+<button class="secondary" onclick="document.getElementById('restore').click()">Yedeği yükle</button>
+<input id="restore" type="file" accept=".json" hidden onchange="restoreData(this)">
+</div>
+</div>`;
+let list=document.getElementById("fields");
+if(!db.fields.length)list.innerHTML="<p>Henüz tarla eklenmedi.</p>";
+db.fields.forEach(f=>{
+let s=stats(f);
+let div=document.createElement("div");
+div.className="card";
+div.innerHTML=`<h2>${esc(f.name)}</h2>
+<p>🌾 ${esc(f.crop)} · ${num(f.area)} dönüm</p>
+<p>Net: ${money(s.profit)}</p>`;
+let b=document.createElement("button");b.textContent="Tarla detayları";
+b.onclick=()=>detail(f.id);div.appendChild(b);list.appendChild(div);
+});
+}
+function fieldForm(fid){
+let f=db.fields.find(x=>x.id===fid);
+app.innerHTML=`<button class="secondary" onclick="home()">← Geri</button>
+<h2>${f?"Tarla düzenle":"Yeni tarla"}</h2>
+<form class="card" id="ff">
+<label>Tarla adı</label><input name="name" required value="${esc(f?.name||"")}" placeholder="Örnek: Köy yolu">
+<label>Alan (dönüm)</label><input name="area" type="number" min="0.01" step="any" required value="${f?.area||""}">
+<small>1 dönüm = ${unit} m²</small>
+<label>Ürün</label>
+<select name="crop">${["Mısır","Şeker pancarı","Buğday","Arpa","Ayçiçeği","Diğer"].map(c=>`<option ${f?.crop===c?"selected":""}>${c}</option>`).join("")}</select>
+<label>Sezon</label><input name="year" type="number" required value="${f?.year||new Date().getFullYear()}">
+<label>Not</label><textarea name="note">${esc(f?.note||"")}</textarea>
+<button class="full">Kaydet</button></form>`;
+document.getElementById("ff").onsubmit=e=>{
+e.preventDefault();let d=new FormData(e.target);
+let data={name:d.get("name"),area:Number(d.get("area")),crop:d.get("crop"),year:d.get("year"),note:d.get("note")};
+if(f)Object.assign(f,data);else db.fields.push({id:id(),...data,entries:[]});
+save();home();
+};
+}
+function detail(fid){
+let f=db.fields.find(x=>x.id===fid);if(!f)return home();
+current=fid;
+let s=stats(f);
+app.innerHTML=`<button class="secondary" onclick="home()">← Tarlalar</button>
+<div class="card"><h2>${esc(f.name)}</h2>
+<p>${esc(f.crop)} · ${num(f.area)} dönüm · ${esc(f.year)}</p>
+<small>${num(f.area*unit)} m²</small>
+<p>${esc(f.note)}</p>
+<button onclick="fieldForm('${fid}')">Düzenle</button></div>
+<div class="grid">
+<div class="stat">Gelir<strong>${money(s.income)}</strong></div>
+<div class="stat">Gider<strong>${money(s.expense)}</strong></div>
+</div>
+<div class="card">Net kâr / zarar<h2>${money(s.profit)}</h2>
+Dönüm başına gider: ${money(s.expense/f.area)}</div>
+<button class="full" onclick="entryForm()">＋ İşlem ekle</button>
+<h2>İşlem geçmişi</h2><div id="entries"></div>
+<button class="danger full" onclick="deleteField()">Tarlayı sil</button>`;
+let list=document.getElementById("entries");
+if(!f.entries.length)list.innerHTML="<p>Henüz işlem yok.</p>";
+[...f.entries].reverse().forEach(e=>{
+let div=document.createElement("div");div.className="card";
+div.innerHTML=`<b>${esc(e.category)}</b>
+<p>${esc(e.date)} · ${esc(e.type)}</p>
+<p>${num(e.qty)} ${esc(e.unit)} × ${money(e.price)}</p>
+<strong>${money(e.total)}</strong><p>${esc(e.note)}</p>`;
+let b=document.createElement("button");b.className="danger";b.textContent="Sil";
+b.onclick=()=>{if(confirm("İşlem silinsin mi?")){f.entries=f.entries.filter(x=>x.id!==e.id);save();detail(fid)}};
+div.appendChild(b);list.appendChild(div);
+});
+}
+function entryForm(){
+let f=db.fields.find(x=>x.id===current);
+app.innerHTML=`<button class="secondary" onclick="detail(current)">← Geri</button>
+<h2>İşlem ekle</h2>
+<form class="card" id="ef">
+<label>İşlem türü</label>
+<select name="type"><option>Gider</option><option>Gelir</option></select>
+<label>Kategori</label>
+<select name="category">
+${["Taban gübresi","Tohum","Ekim","Üre","Üst gübre","Damlamadan gübre","Sulama","Elektrik","İlaçlama","Mazot","İşçilik","Hasat","Mahsul satışı","Diğer"].map(x=>`<option>${x}</option>`).join("")}
+</select>
+<label>Ürün / malzeme adı</label><input name="note" placeholder="Örnek: DAP 18-46">
+<label>Tarih</label><input name="date" type="date" value="${today()}" required>
+<label>Miktar</label><input name="qty" type="number" step="any" min="0" required value="1">
+<label>Birim</label><select name="unit"><option>kg</option><option>ton</option><option>litre</option><option>saat</option><option>kWh</option><option>adet</option><option>çuval</option><option>işlem</option></select>
+<label>Birim fiyat (TL)</label><input name="price" type="number" min="0" step="any" required>
+<div class="stat">Toplam tutar<strong id="total">0 TL</strong></div>
+<br><button class="full">Kaydet</button></form>`;
+let form=document.getElementById("ef");
+form.oninput=()=>{let d=new FormData(form);document.getElementById("total").textContent=money(Number(d.get("qty"))*Number(d.get("price")))};
+form.onsubmit=e=>{
+e.preventDefault();let d=Object.fromEntries(new FormData(form));
+d.qty=Number(d.qty);d.price=Number(d.price);d.total=d.qty*d.price;d.id=id();
+f.entries.push(d);save();detail(f.id);
+};
+}
+function deleteField(){
+if(confirm("Tarla ve tüm kayıtları kalıcı olarak silinsin mi?")){
+db.fields=db.fields.filter(f=>f.id!==current);save();home();
+}}
+function backup(){
+let blob=new Blob([JSON.stringify(db,null,2)],{type:"application/json"});
+let url=URL.createObjectURL(blob);
+let a=document.createElement("a");a.href=url;a.download="ciftlik-yedek-"+today()+".json";a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function restoreData(input){
+try{
+let data=JSON.parse(await input.files[0].text());
+if(!Array.isArray(data.fields)||!data.fields.every(f=>typeof f.id==="string"&&typeof f.name==="string"&&Number.isFinite(f.area)&&f.area>0&&Array.isArray(f.entries)&&f.entries.every(e=>Number.isFinite(e.total))))throw Error();
+if(confirm("Mevcut kayıtlar yedekle değiştirilsin mi?")){
+db=data;save();home();
+}
+}catch(e){alert("Geçersiz yedek dosyası.")}
+}
+home();
+</script>
+</body>
+</html>
