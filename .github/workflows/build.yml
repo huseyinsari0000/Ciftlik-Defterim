@@ -10,8 +10,9 @@ permissions:
   contents: read
 
 env:
-  ANDROID_HOME: /usr/local/android-sdk
-  ANDROID_SDK_ROOT: /usr/local/android-sdk
+  ANDROID_HOME: /home/runner/android-sdk
+  ANDROID_SDK_ROOT: /home/runner/android-sdk
+
 
 jobs:
   build:
